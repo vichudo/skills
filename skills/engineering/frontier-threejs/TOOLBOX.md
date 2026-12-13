@@ -1,4 +1,4 @@
-# Frontier toolbox — verified against three r186.1 (2026-09-24)
+# Frontier toolbox — verified against three r186.1 (2026-09-24); r187 additions verified 2026-12-13
 
 Each import path below was checked in the published package. The **Example** column names the official `webgpu_*` example that shows canonical usage. Read it at `https://raw.githubusercontent.com/mrdoob/three.js/r<version>/examples/<name>.html`.
 
@@ -33,8 +33,12 @@ Also scan `examples/files.json` → `webgpu` for new names; new names usually me
 | Contact / screen-space shadows | `sss` from `three/addons/tsl/display/SSSNode.js` (it is screen-space *shadows*, not subsurface) | `webgpu_postprocessing_sss`, `webgpu_shadow_contact` |
 | Screen-space GI + AO | `ssgi` from `tsl/display/SSGINode.js` → `getAONode()`, `getGINode()` | `webgpu_postprocessing_ssgi` |
 | Voxel cone-traced GI (WebGPU only) | `vxgi` from `three/addons/lighting/vxgi/VXGINode.js` + `builtinGIContext` on the scene pass | `webgpu_vxgi`, `webgpu_vxgi_sponza` |
-| Irradiance probe volume | `LightProbeGrid` from `three/addons/lighting/LightProbeGrid.js` | `webgpu_lightprobes`, `webgpu_lightprobes_sponza` |
+| Irradiance probe volume | `LightProbeGrid` from `three/addons/lighting/LightProbeGrid.js` → `probes.bake( renderer, scene, { cubemapSize, near, far, bounces } )`, then `scene.add( probes )` (lights moving objects). `LightProbeGridWebGL` for WebGLRenderer | `webgpu_lightprobes`, `webgpu_lightprobes_complex`, `webgpu_lightprobes_sponza` |
+| **Lightmap UVs** (r187) | `unwrapUVs( root, { resolution, padding: 3, attribute: 'uv1' } )` from `three/addons/utils/unwrapUVs.js` | `webgpu_unwrap` |
+| **Lightmap baking** (r187, WebGPU only) | `LightMapper( renderer, size, ( p, n, i ) => irradianceNode, { lights } )` from `three/addons/lighting/LightMapper.js`; sources: `lightProbeGridIrradiance` (`tsl/lighting/LightProbeGridNode.js`) or `vxgiIrradiance` (`lighting/vxgi/VXGIIrradiance.js`). ≤256 samples; bake irradiance only | `webgpu_lightmap_baking` |
+| Parallax-corrected env probe | `getParallaxCorrectNormal( reflectVector, boxSize, boxCenter )` + `pmremTexture( cubeRT.texture, dir, roughness )` → `material.envNode` | — |
 | Many small lights | `ClusteredLighting` from `three/addons/lighting/ClusteredLighting.js` → `renderer.lighting = …` | `webgpu_lights_clustered` |
+| Changing light counts without recompiles (r187) | `DynamicLighting( { maxPointLights, maxSpotLights } )` from `three/addons/lighting/DynamicLighting.js` → `renderer.lighting = …` | — |
 | GTAO only | `ao` from `tsl/display/GTAONode.js` | `webgpu_postprocessing_ao` |
 | Area / IES / projector | `RectAreaLight`, IES spot, projector light | `webgpu_lights_rectarealight`, `webgpu_lights_ies_spotlight`, `webgpu_lights_projector` |
 
@@ -75,10 +79,21 @@ Also scan `examples/files.json` → `webgpu` for new names; new names usually me
 | Bloom | `bloom( node, strength, radius, threshold )` (selective / emissive variants exist) |
 | Lens flare | `lensflare( node, params )` |
 | DoF / motion blur | `DepthOfFieldNode`, `MotionBlur` |
-| Grade | `Lut3DNode`, `film` (grain), `ChromaticAberrationNode`; anamorphic streaks are a custom bloom (`webgpu_postprocessing_anamorphic`) |
+| Grade | `Lut3DNode`, `film` (grain), `chromaticAberration`, `lensDirt` (`lensDirt.js`), `sharpen`; anamorphic streaks are a custom bloom (`webgpu_postprocessing_anamorphic`) |
+| HDR display output | `new WebGPURenderer( { outputType: THREE.HalfFloatType } )` (canvas tone mapping becomes `extended`) + `ExtendedSRGBColorSpace` from `three/addons/math/ColorSpaces.js`; gate on `matchMedia( '(dynamic-range: high)' )` — `webgpu_hdr` |
 | Transparency | `OITPassNode` (order-independent) |
 | Denoise | `DenoiseNode`, `RecurrentDenoiseNode` |
 | Outline / stylized | `OutlineNode`, `SobelOperatorNode`, `RetroPassNode`, `PixelationPassNode` |
+
+## Game layer (no library needed)
+
+| Need | Use |
+|---|---|
+| First-person look | Pointer Lock API (`requestPointerLock`, `pointerlockchange` → pause). `PointerLockControls` from `three/addons/controls/` is fine as a base |
+| Walking collision | Analytic capsule vs. layout segments/AABBs (see BAKED-WORLDS §8). Reach for Rapier (`@dimforge/rapier3d-compat`) only for real rigid-body play |
+| Procedural geometry off-thread | Module worker `new Worker( new URL( './x.worker.ts', import.meta.url ), { type: 'module' } )`, returning transferable typed arrays → `BufferGeometry` → `BatchedMesh` |
+| Audio | Raw Web Audio: `AudioBuffer` synthesis, `ConvolverNode` with generated impulse responses, `BiquadFilter`, `PannerNode { panningModel: 'HRTF' }` (or `THREE.PositionalAudio`, which defaults to HRTF) |
+| Offline bake (hero quality) | Blender Cycles bake (UV1, Diffuse Direct+Indirect, no Color, OIDN) or a custom Embree/GPU path tracer. Ship with a signature manifest |
 
 ## Paid / third-party kits (name them when relevant)
 
